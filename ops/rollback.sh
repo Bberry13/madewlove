@@ -22,6 +22,9 @@ rm -f "$root/madewlove-last-backup.env"
 
 PORT=$live_port CLIENT_DIST_PATH="$project/client/dist" pm2 restart "$pm2_name" --update-env
 pm2 save >/dev/null
-curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 --max-time 3 \
-  "http://127.0.0.1:$live_port/" -o /dev/null
+for _ in $(seq 1 30); do
+  if curl --fail --silent --max-time 3 "http://127.0.0.1:$live_port/" -o /dev/null; then break; fi
+  sleep 1
+done
+curl --fail --silent --show-error --max-time 3 "http://127.0.0.1:$live_port/" -o /dev/null
 echo 'Прежняя версия сайта возвращена.'

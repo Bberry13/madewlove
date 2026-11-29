@@ -27,6 +27,16 @@ swapped=0
 
 step() { printf '\n[%s] %s\n' "$1" "$2"; }
 
+# Ждёт, пока адрес начнёт отвечать (до 30 секунд), без шума в выводе.
+wait_for() {
+  for _ in $(seq 1 30); do
+    if curl --fail --silent --max-time 3 "$1" -o /dev/null; then return 0; fi
+    sleep 1
+  done
+  echo "Адрес не отвечает: $1"
+  return 1
+}
+
 exec 9>"$root/madewlove-deploy.lock"
 flock -n 9 || { echo 'Другая публикация уже идёт. Подождите и запустите ещё раз.'; exit 1; }
 
@@ -55,6 +65,7 @@ rollback() {
     fi
     PORT=$live_port CLIENT_DIST_PATH="$project/client/dist" pm2 restart "$pm2_name" --update-env
     pm2 save
+    rm -f "$root/madewlove-last-backup.env"
     echo 'Прежняя версия возвращена. Покажите вывод этого скрипта тому, кто помогает с сайтом.'
   else
     echo
@@ -76,6 +87,7 @@ pm2 describe "$pm2_name" >/dev/null
 echo "Node $(node -v), npm $(npm -v)"
 
 step 2/8 "Скачиваю ветку $branch"
+rm -rf "$root"/madewlove-candidate-*   # остатки прежних неудачных запусков
 git clone --quiet --depth 1 --branch "$branch" "$repo" "$candidate"
 git -C "$candidate" log -1 --format='Версия: %h %s'
 for env_file in .env .env.production .env.local .env.production.local; do
@@ -118,8 +130,7 @@ step 5/8 "Запускаю новую версию на порту $preview_port
   echo $! >"$candidate/preview.pid"
 )
 preview_pid=$(cat "$candidate/preview.pid")
-curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 --max-time 3 \
-  "http://127.0.0.1:$preview_port/" -o /dev/null
+wait_for "http://127.0.0.1:$preview_port/"
 node "$candidate/ops/check-site.mjs" "http://127.0.0.1:$preview_port"
 stop_preview
 
@@ -134,8 +145,7 @@ mv "$candidate/client/dist" "$project/client/dist"
 mv "$project/server/dist" "$server_backup"
 mv "$candidate/server/dist" "$project/server/dist"
 PORT=$live_port CLIENT_DIST_PATH="$project/client/dist" pm2 restart "$pm2_name" --update-env
-curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 --max-time 3 \
-  "http://127.0.0.1:$live_port/" -o /dev/null
+wait_for "http://127.0.0.1:$live_port/"
 
 step 7/8 'Проверяю работающий сайт'
 node "$candidate/ops/check-site.mjs" "http://127.0.0.1:$live_port"

@@ -40,7 +40,7 @@ export const priceCardsData = [
     title: "Крещение",
     photo: MainPagePriceBaptism,
     buttonText: "Узнать стоимость",
-    path: "/price/baptism",
+    path: "/price/christening",
   },
   {
     key: "familyPhotoShoot",

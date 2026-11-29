@@ -10,9 +10,13 @@ interface ExtendedAxiosRequestConfig extends InternalAxiosRequestConfig {
     sent?: boolean;
 };
 
-// Создание экземпляра axios с базовой конфигурацией + получение URL из .env
+// Создание экземпляра axios с базовой конфигурацией.
+// В рабочей сборке обращаемся к API по относительному адресу: запросы идут на тот же адрес сайта
+// (и с www, и без www), поэтому браузер не блокирует их как межсайтовые. Раньше адрес был зашит
+// как https://madewlove.ru/api, и у посетителей, открывших сайт через www, заявка могла не уходить.
+// При локальной разработке по-прежнему используется VITE_API из .env.
 export const axiosInstance: AxiosInstance = axios.create({
-    baseURL: `${import.meta.env.VITE_API}`,
+    baseURL: import.meta.env.PROD ? '/api' : `${import.meta.env.VITE_API}`,
     withCredentials: true
 });
 

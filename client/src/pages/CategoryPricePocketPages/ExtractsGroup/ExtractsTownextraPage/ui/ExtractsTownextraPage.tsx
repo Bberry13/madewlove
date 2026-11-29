@@ -7,6 +7,7 @@ export function TownExtraPricePage(): React.JSX.Element {
     <CommonPricePage
       title={townExtraData.title}
       introText={townExtraData.introText}
+      additionalInfo={townExtraData.additionalInfo}
       faqData={townExtraData.faqData}
       priceGroupIndex={townExtraData.priceGroupIndex}
       photos={townExtraData.photos}

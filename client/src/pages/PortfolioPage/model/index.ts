@@ -46,7 +46,7 @@ export const portfolioCardsData = [
     title: 'Крещение',
     photo: MainPagePriceBaptism,
     buttonText: 'Посмотреть все работы',
-    path: '/portfolio/baptism',
+    path: '/portfolio/christening',
   },
   {
     key: 'familyPhotoShoot',

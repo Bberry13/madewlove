@@ -7,6 +7,7 @@ export function BirthPricePage(): React.JSX.Element {
     <CommonPricePage
       title={birthData.title}
       introText={birthData.introText}
+      additionalInfo={birthData.additionalInfo}
       faqData={birthData.faqData}
       priceGroupIndex={birthData.priceGroupIndex}
       photos={birthData.photos}

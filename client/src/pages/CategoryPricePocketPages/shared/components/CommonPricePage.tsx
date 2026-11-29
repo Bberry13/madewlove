@@ -50,18 +50,8 @@ export function CommonPricePage({
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const { prices, isLoading, error } = useAppSelector((state) => state.price);
-  const {
-    user,
-    isInitialized,
-    loading: userLoading,
-  } = useAppSelector((state) => state.user);
+  const { user, isInitialized } = useAppSelector((state) => state.user);
   const isAdmin = user?.role === 'ADMIN' || false;
-  console.log('CommonPricePage state:', {
-    isAdmin,
-    user,
-    isInitialized,
-    userLoading,
-  });
   const [editPrice, setEditPrice] = useState<EditPriceForm | null>(null);
   const [scrollPosition, setScrollPosition] = useState<number>(0);
 
@@ -89,28 +79,24 @@ export function CommonPricePage({
   }, [dispatch, isInitialized]);
 
   useEffect(() => {
-    if (!prices.length && !isLoading) {
+    // Без проверки !error после неудачного запроса страница бесконечно повторяла бы его.
+    if (!prices.length && !isLoading && !error) {
       dispatch(getAllPriceThunk());
     }
-  }, [dispatch, prices.length, isLoading]);
+  }, [dispatch, prices.length, isLoading, error]);
 
-  if (!isInitialized || userLoading) {
-    return <div className={styles.loading}>Загрузка...</div>;
-  }
-
-  if (isLoading) {
-    return <div className={styles.loading}>Загрузка цен...</div>;
-  }
-
-  if (!prices.length) {
-    return <div className={styles.empty}>Цены не найдены</div>;
-  }
-
-  if (error) {
-    return <div className={styles.error}>Ошибка: {error}</div>;
-  }
-
+  const location = useLocation();
   const priceGroup = prices[priceGroupIndex] ?? [];
+
+  // Заголовок, описание и вопросы-ответы показываем всегда и не привязываем к загрузке цен.
+  // Раньше при медленном или недоступном сервере страница оставалась пустой, и поисковый
+  // робот не видел содержимого.
+  const pricesState: 'ready' | 'loading' | 'unavailable' =
+    priceGroup.length > 0
+      ? 'ready'
+      : isLoading || (!prices.length && !error)
+        ? 'loading'
+        : 'unavailable';
 
   const handleEditClick = (price: TypePrice) => {
     let infoBodyArray: string[] = [];
@@ -167,8 +153,6 @@ export function CommonPricePage({
       console.error('Ошибка при сохранении:', error);
     }
   };
-
-  const location = useLocation();
 
   const handleViewPhotosClick = (packageTitle: string) => {
     const currentPath = location.pathname;
@@ -244,6 +228,16 @@ export function CommonPricePage({
       <div className={styles.mainTitle}>
         <h1>{title}</h1>
       </div>
+      {pricesState === 'loading' && (
+        <div className={styles.loading}>Загрузка цен...</div>
+      )}
+      {pricesState === 'unavailable' && (
+        <div className={styles.empty}>
+          Цены сейчас не загрузились. Напишите или позвоните нам:{' '}
+          <a href='tel:+79163108899'>8 (916) 310-88-99</a>
+        </div>
+      )}
+      {pricesState === 'ready' && (
       <div className={styles.priceContainer}>
         {priceGroup.map((price: TypePrice, index: number) => {
           let infoBodyArray: string[] = [];
@@ -307,6 +301,7 @@ export function CommonPricePage({
           );
         })}
       </div>
+      )}
       {editPrice && isAdmin && (
         <div className={styles.modal}>
           <div className={styles.modalContent}>

@@ -6,8 +6,33 @@ import type { TypeRecording } from '../model/TypeRecording';
 import styles from './RecordingForm.module.css';
 import { useNavigate } from 'react-router';
 import SuccessModal from './SuccessModal';
+import { reachGoal } from '../../../shared/lib/metrika';
 
 const FORM_STORAGE_KEY = 'recorder_form_draft';
+
+// В некоторых браузерах (приватный режим, встроенные браузеры соцсетей) localStorage бросает
+// ошибку. Она не должна ломать отправку заявки, поэтому обращаемся к хранилищу безопасно.
+const safeGetItem = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const safeSetItem = (key: string, value: string): void => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // хранилище недоступно: просто не сохраняем
+  }
+};
+const safeRemoveItem = (key: string): void => {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // хранилище недоступно
+  }
+};
 
 export const RecordingForm = (): React.JSX.Element => {
   const dispatch = useAppDispatch();
@@ -33,7 +58,7 @@ export const RecordingForm = (): React.JSX.Element => {
 
   // Восстановление черновика при монтировании
   useEffect(() => {
-    const draft = localStorage.getItem(FORM_STORAGE_KEY);
+    const draft = safeGetItem(FORM_STORAGE_KEY);
     if (draft) {
       try {
         const parsed = JSON.parse(draft);
@@ -55,28 +80,41 @@ export const RecordingForm = (): React.JSX.Element => {
   // Сохраняем черновик при каждом изменении
   useEffect(() => {
     const subscription = watch((values) => {
-      localStorage.setItem(FORM_STORAGE_KEY, JSON.stringify(values));
+      safeSetItem(FORM_STORAGE_KEY, JSON.stringify(values));
     });
     return () => subscription.unsubscribe();
   }, [watch]);
 
-  const MAX_SUBMISSIONS = 5;
+  // Не больше 5 заявок в час с одного устройства: защита от случайных повторов и ботов.
+  // Раньше лимит был навсегда и без сообщения: клиент, пришедший в пятый раз
+  // (например, на следующий этап съёмок), не мог отправить заявку и не понимал почему.
+  const MAX_SUBMISSIONS_PER_HOUR = 5;
+  const HOUR_MS = 60 * 60 * 1000;
   const STORAGE_KEY = 'recording_submissions';
 
-  const getSubmissions = (): TypeRecording[] => {
+  const getRecentSubmissionTimes = (): number[] => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? JSON.parse(raw) : [];
+      const raw = safeGetItem(STORAGE_KEY);
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      const now = Date.now();
+      return parsed
+        .map((item: unknown) =>
+          item && typeof item === 'object'
+            ? Number((item as { ts?: unknown }).ts)
+            : NaN,
+        )
+        .filter((ts) => Number.isFinite(ts) && now - ts < HOUR_MS);
     } catch (error) {
       console.error('Ошибка чтения из localStorage:', error);
       return [];
     }
   };
 
-  const saveSubmission = (submission: TypeRecording) => {
-    const submissions = getSubmissions();
-    submissions.push(submission);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(submissions));
+  // Храним только время отправки, без персональных данных.
+  const saveSubmission = () => {
+    const times = [...getRecentSubmissionTimes(), Date.now()];
+    safeSetItem(STORAGE_KEY, JSON.stringify(times.map((ts) => ({ ts }))));
   };
 
   useEffect(() => {
@@ -86,21 +124,23 @@ export const RecordingForm = (): React.JSX.Element => {
   }, [allChecked, setValue]);
 
   const onSubmit = async (data: TypeRecording) => {
-    const existingSubmissions = getSubmissions();
-
-    if (existingSubmissions.length >= MAX_SUBMISSIONS) {
-      setTextModal('Вы уже отправили 5 заявок. Спасибо!');
+    if (getRecentSubmissionTimes().length >= MAX_SUBMISSIONS_PER_HOUR) {
+      setTextModal(
+        'Вы уже отправили несколько заявок. Мы свяжемся с вами в ближайшее время или позвоните нам по телефону.',
+      );
+      setModalOpen(true);
       return;
     }
 
     const result = await dispatch(sendRecordingThunk(data));
 
     if (result.meta?.requestStatus === 'fulfilled') {
-      saveSubmission(data);
+      saveSubmission();
+      reachGoal('lead_sent');
       reset();
       setModalOpen(true);
       setTextModal('Форма успешно отправлена!');
-      localStorage.removeItem(FORM_STORAGE_KEY); // Очищаем черновик после отправки
+      safeRemoveItem(FORM_STORAGE_KEY); // Очищаем черновик после отправки
     }
     if (result.meta?.requestStatus === 'rejected') {
       setModalOpen(true);
@@ -128,6 +168,7 @@ export const RecordingForm = (): React.JSX.Element => {
         <div className={styles.formItem}>
           <input
             id="name"
+            autoComplete="name"
             {...register('name', { required: 'Введите имя' })}
             className={styles.inputField}
             placeholder="Имя"
@@ -139,11 +180,11 @@ export const RecordingForm = (): React.JSX.Element => {
 
         <div className={styles.formItem}>
           <input
-            placeholder="Email"
+            placeholder="Email (необязательно)"
             id="email"
             type="email"
+            autoComplete="email"
             {...register('email', {
-              required: 'Введите email',
               pattern: {
                 value: /^[^@]+@[^@]+\.[^@]+$/,
                 message: 'Некорректный email',
@@ -159,9 +200,16 @@ export const RecordingForm = (): React.JSX.Element => {
         <div className={styles.formItem}>
           <input
             type="tel"
+            inputMode="tel"
+            autoComplete="tel"
             placeholder="Телефон"
             id="tel"
-            {...register('tel', { required: 'Введите номер телефона' })}
+            {...register('tel', {
+              required: 'Введите номер телефона',
+              validate: (value) =>
+                value.replace(/\D/g, '').length >= 6 ||
+                'Введите корректный номер телефона',
+            })}
             className={styles.inputField}
           />
           {errors.tel && (
